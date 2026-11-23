@@ -17,7 +17,147 @@ instances defined only by distance matrices.
 
 ## Algorithms
 
-TODO
+```
+Algorithm: LargeNeighborhoodSearch(matrix, costs, n, m, destroy_type, use_ls_after_repair, time_budget_ms)
+Input:
+    matrix                // n x n distance/cost matrix between nodes
+    costs                 // array of node selection costs of length n
+    n                     // total number of nodes
+    m                     // target number of selected nodes in the route
+    destroy_type          // RANDOM_NODES, SINGLE_SUBPATH, or MULTI_SUBPATH
+    use_ls_after_repair   // boolean flag: run local search after repair if true
+    time_budget_ms        // stopping time limit in milliseconds
+Output:
+    best_x                // best route found within the time budget
+    best_f                // objective cost of best_x
+    iterations            // total number of main destroy-repair iterations executed
+
+Begin
+    start_time <- CurrentTimeMillis()
+
+    // Generate random initial solution of size m and polish with local search
+    x <- GenerateRandomSolution(n, m)
+    x <- LMSteepestLocalSearch(matrix, costs, x, m)
+    fx <- Evaluate(matrix, costs, x)
+
+    best_x <- Copy(x)
+    best_f <- fx
+    iterations <- 0
+    destroy_ratio <- 0.30
+
+    Repeat
+        elapsed_ms <- CurrentTimeMillis() - start_time
+        If elapsed_ms >= time_budget_ms Then
+            Break
+        End If
+
+        iterations <- iterations + 1
+
+        // 1. Destroy 30% of nodes from current solution x
+        partial_y <- Destroy(x, m, destroy_type, destroy_ratio)
+
+        // 2. Repair partial tour back to size m using greedy cycle weighted 2-regret
+        y <- RepairGreedyCycleWeighted2Regret(matrix, costs, partial_y, m, n)
+
+        // 3. Optional local search intensification step
+        If use_ls_after_repair == True Then
+            y <- LMSteepestLocalSearch(matrix, costs, y, m)
+        End If
+
+        fy <- Evaluate(matrix, costs, y)
+        // Acceptance criterion (minimization)
+        If fy < fx Then
+            x <- Copy(y)
+            fx <- fy
+
+            If fx < best_f Then
+                best_f <- fx
+                best_x <- Copy(x)
+            End If
+        End If
+    Until False
+
+    Return (best_x, best_f, iterations)
+End
+```
+
+```
+Algorithm: Destroy(solution, m, destroy_type, destroy_ratio)
+Input:
+    solution      // current feasible route of length m
+    m             // number of nodes in solution
+    destroy_type  // RANDOM_NODES, SINGLE_SUBPATH, or MULTI_SUBPATH
+    destroy_ratio // fraction of nodes to remove (0.30)
+Output:
+    partial       // remaining route of length (m - k) preserving circular order
+
+Begin
+    k <- Clamp(Round(destroy_ratio * m), min = 1, max = m - 1)
+    removed <- BooleanArray(size = m, initial = False)
+
+    If destroy_type == RANDOM_NODES Then
+        // Select k distinct random positions in the route to remove
+        indices <- [0, 1, ..., m - 1]
+        Shuffle(indices)
+        For i <- 0 to k - 1 Do
+            removed[indices[i]] <- True
+        End For
+
+    Else If destroy_type == SINGLE_SUBPATH Then
+        // Pick one random starting index and remove k contiguous circular nodes
+        start <- RandomInt(0, m - 1)
+        For step <- 0 to k - 1 Do
+            removed[(start + step) mod m] <- True
+        End For
+
+    Else If destroy_type == MULTI_SUBPATH Then
+        // Choose between 3 and 5 subpaths (bounded by k)
+        num_paths <- Min(k, RandomInt(3, 5))
+        lengths <- IntegerArray(size = num_paths, initial = 1)
+        remaining <- k - num_paths
+
+        // Distribute remaining k - num_paths removals across the chosen subpaths
+        While remaining > 0 Do
+            p <- RandomInt(0, num_paths - 1)
+            lengths[p] <- lengths[p] + 1
+            remaining <- remaining - 1
+        End While
+        // Place disjoint subpaths around the circular route
+        For p <- 0 to num_paths - 1 Do
+            s <- RandomInt(0, m - 1)
+            attempts <- 0
+            While attempts < m Do
+                conflict <- False
+                For step <- 0 to lengths[p] - 1 Do
+                    If removed[(s + step) mod m] == True Then
+                        conflict <- True
+                        Break
+                    End If
+                End For
+                If conflict == False Then
+                    Break
+                End If
+                s <- (s + 1) mod m
+                attempts <- attempts + 1
+            End While
+
+            For step <- 0 to lengths[p] - 1 Do
+                removed[(s + step) mod m] <- True
+            End For
+        End For
+    End If
+
+    // Collect unremoved nodes in their original relative order
+    partial <- EmptyList()
+    For i <- 0 to m - 1 Do
+        If removed[i] == False Then
+            Append(partial, solution[i])
+        End If
+    End For
+
+    Return partial
+End
+```
 
 ## Results
 
@@ -129,6 +269,12 @@ TODO
 ## Conclusions
 
 Large Neighbourhood search performs worse than Iterated Local Search, but in general better than Multiple Start Local Search.
+
+For each Destroy function, the addition of Local Search after Destroy-Repair operations improves the score very slightly (~0.05%), while running less iterations of the main loop (with the exception of destroying 3-5 subpaths).
+
+Destroying 3-5 subpaths performed the best while removing 30% random nodes.
+
+For instance B, some variations without local search performed even worse than Multiple Start Local Search.
 
 *All solutions have been verified with the solution checker*
 
