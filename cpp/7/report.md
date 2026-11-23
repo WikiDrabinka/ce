@@ -276,6 +276,10 @@ Destroying 3-5 subpaths performed the best while removing 30% random nodes.
 
 For instance B, some variations without local search performed even worse than Multiple Start Local Search.
 
+Applying Local Search after the repair phase generally improved solution quality for all three destroy operators.
+
+Random node removal was generally less effective than removing entire subpaths, particularly when combined with Local Search. This indicates that structured modifications to the current route can be more beneficial than randomly removing individual nodes.
+
 *All solutions have been verified with the solution checker*
 
 ## Source code
