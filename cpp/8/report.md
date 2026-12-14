@@ -17,7 +17,85 @@ instances defined only by distance matrices.
 
 ## Experiment
 
-TODO
+```
+Algorithm: AnalyzeInstance(instance, local_optima_count, ils_time_limit)
+Input:
+    instance             // problem instance to analyze
+    local_optima_count   // number of local optima to collect (1000)
+    ils_time_limit       // time limit for the ILS reference run (5000 ms)
+Output:
+    similarity datasets and Pearson correlation coefficients
+
+Begin
+    (matrix, costs) <- ReadInstance(instance)
+    n <- NumberOfNodes(matrix)
+    m <- Ceiling(n / 2)
+    rng <- InitializeRandomGenerator(seed = 42)
+
+    // Collect local optima produced by the search procedure under study
+    optima <- EmptyList()
+    For k <- 0 to local_optima_count - 1 Do
+        start <- GenerateFeasibleStartingTour(n, m, rng)
+        optimum <- RunConfiguredSearch(matrix, costs, start, m, rng)
+        Append(optima, (optimum, Evaluate(matrix, costs, optimum)))
+    End For
+
+    best_index <- IndexOfMinimumObjective(optima)
+
+    // Obtain an independent reference solution using ILS
+    ils_reference <- RunILS(matrix, costs, n, m, ils_time_limit, rng)
+
+    average_similarity_data <- EmptyList()
+    best_similarity_data <- EmptyList()
+    ils_similarity_data <- EmptyList()
+
+    For i <- 0 to local_optima_count - 1 Do
+        sum_common_nodes <- 0
+        sum_common_edges <- 0
+
+        For j <- 0 to local_optima_count - 1 Do
+            If i == j Then
+                Continue
+            End If
+            sum_common_nodes <- sum_common_nodes
+                                + CountCommonNodes(optima[i], optima[j])
+            sum_common_edges <- sum_common_edges
+                                + CountCommonEdges(optima[i], optima[j])
+        End For
+
+        Append(average_similarity_data,
+            (optima[i].objective,
+             sum_common_nodes / (local_optima_count - 1),
+             sum_common_edges / (local_optima_count - 1)))
+
+        If i != best_index Then
+            Append(best_similarity_data,
+                (optima[i].objective,
+                 CountCommonNodes(optima[i], optima[best_index]),
+                 CountCommonEdges(optima[i], optima[best_index])))
+        End If
+
+        common_nodes <- CountCommonNodes(optima[i], ils_reference)
+        common_edges <- CountCommonEdges(optima[i], ils_reference)
+        If common_nodes != m OR common_edges != m Then
+            Append(ils_similarity_data,
+                (optima[i].objective, common_nodes, common_edges))
+        End If
+    End For
+
+    For each similarity measure in
+        (average_similarity_data, best_similarity_data, ils_similarity_data) Do
+        Compute Pearson correlation between objective values and
+            common-node similarity
+        Compute Pearson correlation between objective values and
+            common-edge similarity
+        Save both datasets to CSV
+    End For
+
+    Return correlation coefficients
+End
+```
+
 
 ## Results
 
@@ -109,9 +187,9 @@ Pearson Correlation Coefficient: r = -0.529002
 
 ## Conclusions
 
-In both instances all similarities have a negative correlation coefficient to the value of the objective function.
+In both instances all similarities have a negative correlation coefficient to the value of the objective function. This suggests that many od the good local optima are similar to each other.
 
-The similarity measure of the number of common selected nodes is generally higher, ranging from 80 to 95 on instance A and 74 to 91 on instance B. The number of common edges, on the other hand, ranges from 37 to 66 and 31 to 65 on instances AB respectively.
+The similarity measure of the number of common selected nodes is generally higher, ranging from 80 to 95 on instance A and 74 to 91 on instance B. The number of common edges, on the other hand, ranges from 37 to 66 and 31 to 65 on instances A and B respectively. This may mean that there is a clear set of better nodes which are used by most of the optima, while the good edges between them can be arranged in many different ways.
 
 Both similarity measures generally have close Pearson Correlation coefficients on the same version of similarity, except for the average similarity to all local optima, where the number of common edges has a much stronger negative correlation to the objective function.
 
